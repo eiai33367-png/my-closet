@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 옷걸이 -->
+    <path android:strokeColor="#F6F5F2" android:strokeWidth="3.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M48,42 C48,36 60,36 60,42 C60,46 54,47 54,51 L54,53 L32,68 C30,69.5 31,72 33,72 L75,72 C77,72 78,69.5 76,68 L54,53" />
+</vector>

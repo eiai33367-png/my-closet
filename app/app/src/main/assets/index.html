@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>내 사이즈 옷장</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #fff; --ink: #1c1c1c; --sub: #77736c; --line: #e4e1db;
+    --accent: #1c1c1c; --sale: #d2402e; --new: #2f6f4f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141414; --card: #1e1e1e; --ink: #eee; --sub: #9a968f; --line: #2c2c2c; --accent: #eee; --sale: #ff6b57; --new: #6fcf97; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, "Pretendard", "Noto Sans KR", Roboto, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 12px 6px; border-bottom: 1px solid var(--line); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  h1 { font-size: 17px; margin: 0; flex: 1; letter-spacing: -0.3px; }
+  .meta { font-size: 11px; color: var(--sub); }
+  input[type=search] { flex: 1; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 10px; padding: 9px 12px; font-size: 14px; outline: none; }
+  select { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 8px; font-size: 13px; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px;
+    padding: 6px 11px; font-size: 13px; white-space: nowrap; }
+  .chip.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .chip small { opacity: .6; margin-left: 3px; }
+  main { padding: 10px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card { background: var(--card); border-radius: 12px; overflow: hidden; text-decoration: none; color: inherit; display: block; position: relative; }
+  .img { width: 100%; aspect-ratio: 3/4; object-fit: cover; background: var(--line); display: block; }
+  .info { padding: 8px 9px 10px; }
+  .brand { font-size: 11px; color: var(--sub); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .name { font-size: 13px; line-height: 1.3; margin: 3px 0 5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.6em; }
+  .price { font-size: 14px; font-weight: 700; }
+  .price .rate { color: var(--sale); margin-right: 4px; }
+  .price del { display: block; color: var(--sub); font-weight: 400; font-size: 11px; margin-top: 1px; }
+  .sizes { font-size: 11px; color: var(--sub); margin-top: 3px; }
+  .badge { position: absolute; top: 8px; left: 8px; font-size: 10px; font-weight: 700; padding: 3px 6px; border-radius: 6px; color: #fff; background: var(--new); }
+  .badge.drop { background: var(--sale); top: 32px; }
+  .fav { position: absolute; right: 6px; top: 6px; width: 34px; height: 34px; border-radius: 50%; border: 0; padding: 0;
+    background: rgba(255,255,255,.85); color: #d2402e; font-size: 17px; line-height: 34px; text-align: center; }
+  .empty, .msg { text-align: center; color: var(--sub); padding: 40px 10px; font-size: 14px; }
+  #more { height: 40px; }
+  .status { font-size: 11px; color: var(--sub); padding: 6px 2px 0; }
+  .status b { color: var(--sale); font-weight: 600; }
+  button.icon { border: 0; background: none; color: var(--ink); font-size: 20px; padding: 2px 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>내 사이즈 옷장</h1>
+    <span class="meta" id="updated"></span>
+    <button class="icon" id="reload" aria-label="새로고침">⟳</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <input type="search" id="q" placeholder="이름·브랜드 검색">
+    <select id="sort">
+      <option value="new">신상순</option>
+      <option value="low">낮은 가격</option>
+      <option value="high">높은 가격</option>
+      <option value="sale">할인율</option>
+    </select>
+  </div>
+  <div class="chips" id="cats"></div>
+  <div class="chips" id="shops"></div>
+  <div class="status" id="status"></div>
+</header>
+<main>
+  <div class="grid" id="grid"></div>
+  <div class="msg" id="msg">불러오는 중…</div>
+  <div id="more"></div>
+</main>
+<script>
+// 빌드할 때 GitHub 저장소 주소로 바뀐다. (앱 없이 웹으로 열면 같은 폴더의 data/items.json)
+const BUILD_URL = "__DATA_URL__";
+const DATA_URL = BUILD_URL.includes("://") ? BUILD_URL : "/data/items.json";
+const PAGE = 40;
+const $ = (id) => document.getElementById(id);
+const state = {
+  all: [], view: [], shown: 0,
+  cat: localStorage.cat || "전체", shop: localStorage.shop || "전체",
+  q: "", sort: localStorage.sort || "new",
+  favs: new Set(JSON.parse(localStorage.favs || "[]")),
+  today: "",
+};
+const CAT_ORDER = ["전체", "NEW", "♥", "아우터", "니트", "셔츠", "티셔츠", "팬츠", "기타", "할인"];
+const won = (n) => (n == null ? "" : n.toLocaleString("ko-KR") + "원");
+
+async function load(force) {
+  $("msg").textContent = "불러오는 중…";
+  $("msg").style.display = "";
+  let data = null;
+  try {
+    const r = await fetch(DATA_URL + (force ? "?t=" + Date.now() : ""), { cache: force ? "no-store" : "default" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    data = await r.json();
+    try { localStorage.cache = JSON.stringify(data); } catch (e) { /* 용량 초과면 캐시 생략 */ }
+  } catch (e) {
+    if (localStorage.cache) {
+      data = JSON.parse(localStorage.cache);
+      $("status").innerHTML = "<b>오프라인</b> · 마지막으로 받은 목록을 보여줘요";
+    } else {
+      $("msg").textContent = "목록을 불러오지 못했어요. 인터넷 연결을 확인하고 ⟳ 를 눌러주세요.";
+      return;
+    }
+  }
+  state.all = data.items || [];
+  state.today = state.all.reduce((m, i) => (i.firstSeen > m ? i.firstSeen : m), "");
+  // 첫 수집 날에는 모든 상품이 '오늘 처음 본 것'이라 NEW 표시를 하지 않는다.
+  if (state.all.every((i) => i.firstSeen === state.today)) state.today = "-";
+  $("updated").textContent = (data.updated || "").slice(5) + " 업데이트";
+  const fails = Object.entries(data.status || {}).filter(([, v]) => typeof v === "string");
+  if (fails.length && !$("status").innerHTML) {
+    $("status").innerHTML = "<b>" + fails.map(([k]) => k).join(", ") + "</b> 오늘 수집 실패 · 어제 목록 유지";
+  }
+  renderChips();
+  apply();
+}
+
+function counts(key) {
+  const c = {};
+  for (const i of state.all) c[i[key]] = (c[i[key]] || 0) + 1;
+  return c;
+}
+
+function renderChips() {
+  const cc = counts("cat");
+  cc["전체"] = state.all.length;
+  cc["NEW"] = state.all.filter((i) => i.firstSeen === state.today).length;
+  cc["♥"] = state.all.filter((i) => state.favs.has(i.id)).length;
+  cc["할인"] = state.all.filter((i) => i.orig > i.price || i.priceDrop).length;
+  $("cats").innerHTML = CAT_ORDER.filter((c) => cc[c] || c === "전체" || c === "♥")
+    .map((c) => `<button class="chip ${state.cat === c ? "on" : ""}" data-cat="${c}">${c === "♥" ? "♥ 찜" : c}<small>${cc[c] || 0}</small></button>`).join("");
+
+  const brands = counts("brand");
+  const shops = counts("shop");
+  const keys = ["전체", ...Object.keys(shops), ...Object.entries(brands).sort((a, b) => b[1] - a[1]).map(([k]) => k).filter((k) => !shops[k])];
+  $("shops").innerHTML = keys.map((k) => {
+    const n = k === "전체" ? state.all.length : (shops[k] || brands[k]);
+    return `<button class="chip ${state.shop === k ? "on" : ""}" data-shop="${k}">${k}<small>${n}</small></button>`;
+  }).join("");
+}
+
+function apply() {
+  const q = state.q.trim().toLowerCase();
+  let v = state.all.filter((i) => {
+    if (state.cat === "NEW" && i.firstSeen !== state.today) return false;
+    if (state.cat === "♥" && !state.favs.has(i.id)) return false;
+    if (state.cat === "할인" && !(i.orig > i.price || i.priceDrop)) return false;
+    if (!["전체", "NEW", "♥", "할인"].includes(state.cat) && i.cat !== state.cat) return false;
+    if (state.shop !== "전체" && i.shop !== state.shop && i.brand !== state.shop) return false;
+    if (q && !(i.name + " " + i.brand).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const rate = (i) => (i.orig ? 1 - i.price / i.orig : 0);
+  const sorts = {
+    new: (a, b) => (b.firstSeen || "").localeCompare(a.firstSeen || ""),
+    low: (a, b) => a.price - b.price,
+    high: (a, b) => b.price - a.price,
+    sale: (a, b) => rate(b) - rate(a),
+  };
+  v.sort(sorts[state.sort]);
+  state.view = v;
+  state.shown = 0;
+  $("grid").innerHTML = "";
+  $("msg").style.display = v.length ? "none" : "";
+  $("msg").textContent = state.cat === "♥" ? "찜한 옷이 없어요. 사진 위 ♡ 를 눌러 찜하세요." : "조건에 맞는 옷이 없어요.";
+  more();
+  window.scrollTo(0, 0);
+}
+
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+function card(i) {
+  const rate = i.orig > i.price ? Math.round((1 - i.price / i.orig) * 100) : 0;
+  const isNew = i.firstSeen === state.today;
+  const fav = state.favs.has(i.id);
+  return `<a class="card" href="${esc(i.url)}" target="_blank" rel="noopener">
+    <img class="img" loading="lazy" src="${esc(i.img)}" alt="" referrerpolicy="no-referrer">
+    ${isNew ? '<span class="badge">NEW</span>' : ""}
+    ${i.priceDrop ? '<span class="badge drop">가격↓</span>' : ""}
+    <button class="fav" data-fav="${esc(i.id)}" aria-label="찜">${fav ? "♥" : "♡"}</button>
+    <div class="info">
+      <div class="brand">${esc(i.brand)} · ${esc(i.shop)}</div>
+      <div class="name">${esc(i.name)}</div>
+      <div class="price">${rate ? `<span class="rate">${rate}%</span>` : ""}${won(i.price)}${rate ? `<del>${won(i.orig)}</del>` : ""}</div>
+      ${i.sizes && i.sizes.length ? `<div class="sizes">재고: ${esc(i.sizes.join(", "))}</div>` : ""}
+    </div>
+  </a>`;
+}
+
+function more() {
+  const next = state.view.slice(state.shown, state.shown + PAGE);
+  $("grid").insertAdjacentHTML("beforeend", next.map(card).join(""));
+  state.shown += next.length;
+}
+
+new IntersectionObserver((e) => { if (e[0].isIntersecting && state.shown < state.view.length) more(); }, { rootMargin: "800px" }).observe($("more"));
+
+document.addEventListener("click", (e) => {
+  const f = e.target.closest("[data-fav]");
+  if (f) {
+    e.preventDefault(); e.stopPropagation();
+    const id = f.dataset.fav;
+    state.favs.has(id) ? state.favs.delete(id) : state.favs.add(id);
+    localStorage.favs = JSON.stringify([...state.favs]);
+    f.textContent = state.favs.has(id) ? "♥" : "♡";
+    renderChips();
+    return;
+  }
+  const c = e.target.closest("[data-cat]");
+  if (c) { state.cat = localStorage.cat = c.dataset.cat; renderChips(); apply(); return; }
+  const s = e.target.closest("[data-shop]");
+  if (s) { state.shop = localStorage.shop = s.dataset.shop; renderChips(); apply(); return; }
+});
+let t;
+$("q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { state.q = e.target.value; apply(); }, 200); });
+$("sort").value = state.sort;
+$("sort").addEventListener("change", (e) => { state.sort = localStorage.sort = e.target.value; apply(); });
+$("reload").addEventListener("click", () => { $("status").innerHTML = ""; load(true); });
+load(false);
+</script>
+</body>
+</html>
