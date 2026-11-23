@@ -6,3 +6,4 @@ app/local.properties
 __pycache__/
 .idea/
 .claude/
+tools/
