@@ -7,3 +7,6 @@ __pycache__/
 .idea/
 .claude/
 tools/
+
+토큰.txt
+*token*.txt

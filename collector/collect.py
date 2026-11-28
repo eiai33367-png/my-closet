@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = json.load(open(os.path.join(ROOT, "collector", "config.json"), encoding="utf-8"))
 OUT = os.path.join(ROOT, "data", "items.json")
+HIST = os.path.join(ROOT, "data", "history.json")
 KST = timezone(timedelta(hours=9))
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 
@@ -321,6 +322,31 @@ def main():
         if old and old.get("price") and it["price"] and it["price"] < old["price"]:
             it["priceDrop"] = old["price"]
         it["office"] = is_office(it)
+
+    # 가격 기록: 가격이 바뀐 날만 [날짜, 가격] 으로 쌓는다. (data/history.json)
+    hist = {}
+    os.makedirs(os.path.dirname(HIST), exist_ok=True)
+    if os.path.exists(HIST):
+        try:
+            hist = json.load(open(HIST, encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            hist = {}
+    for it in items:
+        if not it.get("price"):
+            continue
+        h = hist.setdefault(it["id"], {"p": []})
+        if not h["p"] or h["p"][-1][1] != it["price"]:
+            h["p"].append([today, it["price"]])
+        h["seen"] = today
+        prices = [p for _, p in h["p"]]
+        it["low"], it["high"] = min(prices), max(prices)
+        it["since"] = h["p"][0][0]
+        it["changes"] = len(h["p"]) - 1
+    # 180일 넘게 안 보인 상품 기록은 정리
+    cutoff = (datetime.now(KST) - timedelta(days=180)).strftime("%Y-%m-%d")
+    hist = {k: v for k, v in hist.items() if v.get("seen", "") >= cutoff}
+    with open(HIST, "w", encoding="utf-8") as f:
+        json.dump(hist, f, ensure_ascii=False, separators=(",", ":"))
 
     items.sort(key=lambda i: (i["firstSeen"], i["id"]), reverse=True)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

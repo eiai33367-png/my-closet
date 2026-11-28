@@ -51,6 +51,28 @@
   #more { height: 40px; }
   .status { font-size: 11px; color: var(--sub); padding: 6px 2px 0; }
   .status b { color: var(--sale); font-weight: 600; }
+  .badge.low { background: #2b5fb4; }
+  .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; display: none; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--card); border-radius: 18px 18px 0 0;
+    max-height: 88vh; overflow-y: auto; transform: translateY(100%); transition: transform .22s ease;
+    padding: 8px 16px max(16px, env(safe-area-inset-bottom)); }
+  .sheet.open { transform: none; }
+  .sheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 4px auto 12px; }
+  .sheet .top { display: flex; gap: 12px; }
+  .sheet .top img { width: 96px; aspect-ratio: 3/4; object-fit: cover; border-radius: 10px; background: var(--line); flex: none; }
+  .sheet h2 { font-size: 15px; margin: 2px 0 6px; line-height: 1.35; }
+  .verdict { margin: 14px 0 6px; padding: 10px 12px; border-radius: 10px; background: var(--bg); font-size: 14px; line-height: 1.45; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .stats div { background: var(--bg); border-radius: 10px; padding: 8px; }
+  .stats small { display: block; font-size: 11px; color: var(--sub); }
+  .stats strong { font-size: 14px; }
+  .chart { position: relative; margin: 6px 0 4px; }
+  .chart svg { width: 100%; display: block; overflow: visible; touch-action: pan-y; }
+  .chart .tip { position: absolute; top: -6px; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+    font-size: 12px; padding: 4px 7px; border-radius: 6px; white-space: nowrap; pointer-events: none; display: none; }
+  .chart-note { font-size: 11px; color: var(--sub); margin-bottom: 12px; }
+  .go { display: block; text-align: center; background: var(--accent); color: var(--bg); text-decoration: none;
+    padding: 13px; border-radius: 12px; font-weight: 700; font-size: 15px; }
   button.icon { border: 0; background: none; color: var(--ink); font-size: 20px; padding: 2px 4px; }
 </style>
 </head>
@@ -79,11 +101,14 @@
   <div class="msg" id="msg">불러오는 중…</div>
   <div id="more"></div>
 </main>
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="상품 가격 정보"></div>
 <script>
-// 빌드할 때 GitHub 저장소 주소로 바뀐다. (앱 없이 웹으로 열면 같은 폴더의 data/items.json)
 // PC에서 미리보기할 때는 같은 폴더의 data/items.json, 앱에서는 GitHub 의 최신 목록
 const LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
 const DATA_URL = LOCAL ? "/data/items.json" : "https://raw.githubusercontent.com/eiai33367-png/my-closet/main/data/items.json";
+const HIST_URL = DATA_URL.replace("items.json", "history.json");
+let HIST = null;
 const PAGE = 40;
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -193,10 +218,10 @@ function card(i) {
   const rate = i.orig > i.price ? Math.round((1 - i.price / i.orig) * 100) : 0;
   const isNew = i.firstSeen === state.today;
   const fav = state.favs.has(i.id);
-  return `<a class="card" href="${esc(i.url)}" target="_blank" rel="noopener">
+  return `<a class="card" href="${esc(i.url)}" data-id="${esc(i.id)}" target="_blank" rel="noopener">
     <img class="img" loading="lazy" src="${esc(i.img)}" alt="" referrerpolicy="no-referrer">
     ${isNew ? '<span class="badge">NEW</span>' : ""}
-    ${i.priceDrop ? '<span class="badge drop">가격↓</span>' : ""}
+    ${i.priceDrop ? '<span class="badge drop">가격↓</span>' : (isLow(i) ? '<span class="badge drop low">최저가</span>' : "")}
     <button class="fav" data-fav="${esc(i.id)}" aria-label="찜">${fav ? "♥" : "♡"}</button>
     <div class="info">
       <div class="brand">${esc(i.brand)} · ${esc(i.shop)}</div>
@@ -232,6 +257,10 @@ document.addEventListener("click", (e) => {
     if (state.shop !== "전체" && !base().some((i) => i.shop === state.shop || i.brand === state.shop)) state.shop = localStorage.shop = "전체";
     renderChips(); apply(); return;
   }
+  if (e.target.closest("[data-go]")) return;
+  const cardEl = e.target.closest("a.card");
+  if (cardEl) { e.preventDefault(); openSheet(cardEl.dataset.id); return; }
+  if (e.target.closest("#sheetBg") || e.target.closest(".grab")) { closeSheet(); return; }
   const c = e.target.closest("[data-cat]");
   if (c) { state.cat = localStorage.cat = c.dataset.cat; renderChips(); apply(); return; }
   const s = e.target.closest("[data-shop]");
@@ -242,6 +271,122 @@ $("q").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => 
 $("sort").value = state.sort;
 $("sort").addEventListener("change", (e) => { state.sort = localStorage.sort = e.target.value; apply(); });
 $("reload").addEventListener("click", () => { $("status").innerHTML = ""; load(true); });
+// ---------------------------------------------------------------- 가격 추이
+// 가격이 한 번이라도 바뀌었고, 지금 가격이 기록상 가장 낮을 때만 '최저가'
+function isLow(i) { return i.changes > 0 && i.price <= i.low; }
+
+async function loadHist() {
+  if (HIST) return HIST;
+  try {
+    const r = await fetch(HIST_URL + "?d=" + new Date().toISOString().slice(0, 10));
+    HIST = r.ok ? await r.json() : {};
+  } catch (e) { HIST = {}; }
+  return HIST;
+}
+
+const kstToday = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+const dayMs = (d) => new Date(d + "T00:00:00Z").getTime();
+const md = (s) => s.slice(5).replace("-", "/");
+
+function verdict(i, pts, today) {
+  const days = Math.round((dayMs(today) - dayMs(pts[0][0])) / 864e5) + 1;
+  if (pts.length < 2) {
+    return `기록 ${days}일째 가격 변동이 없어요.` +
+      (i.orig > i.price ? ` 정가보다 <b>${Math.round((1 - i.price / i.orig) * 100)}% 싼</b> 할인가예요.` : "") +
+      `<br><span style="color:var(--sub);font-size:12px">가격은 매일 기록돼요. 바뀌는 날부터 그래프에 나타나요.</span>`;
+  }
+  const low = Math.min(...pts.map((p) => p[1]));
+  if (i.price <= low) return `지금이 기록된 <b>${days}일 중 최저가</b>예요. 사기 좋은 때예요!`;
+  return `기록상 최저가(${won(low)})보다 <b>${won(i.price - low)} 비싸요</b>. 조금 기다려 보는 것도 방법이에요.`;
+}
+
+function chartSvg(pts, today, W) {
+  // 계단식 가격선: 다음 변경일까지 이전 가격을 유지, 오늘까지 연장
+  const series = pts.slice();
+  if (series[series.length - 1][0] < today) series.push([today, series[series.length - 1][1]]);
+  const x0 = dayMs(series[0][0]);
+  const x1 = Math.max(dayMs(series[series.length - 1][0]), x0 + 864e5);
+  const ps = series.map((p) => p[1]);
+  const min = Math.min(...ps);
+  let lo = min, hi = Math.max(...ps);
+  if (lo === hi) { lo *= 0.8; hi *= 1.2; }
+  const pad = (hi - lo) * 0.18; lo -= pad; hi += pad;
+  const H = 150, T = 16, B = H - 12;
+  W = Math.max(200, Math.round(W || 320));
+  const X = (d) => ((dayMs(d) - x0) / (x1 - x0)) * W;
+  const Y = (p) => B - ((p - lo) / (hi - lo)) * (B - T);
+  let d = `M${X(series[0][0])},${Y(series[0][1])}`;
+  for (let k = 1; k < series.length; k++) d += ` H${X(series[k][0])} V${Y(series[k][1])}`;
+  const minPt = pts.find((p) => p[1] === min);
+  const dots = pts.map((p) => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="var(--ink)" stroke="var(--card)" stroke-width="2"/>`).join("");
+  return `<svg viewBox="-6 0 ${W + 12} ${H}" style="height:${H}px" aria-label="가격 추이 그래프">
+    <line x1="0" x2="${W}" y1="${B}" y2="${B}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+    <line x1="0" x2="${W}" y1="${Y(min)}" y2="${Y(min)}" stroke="#2b5fb4" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>
+    <path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    ${dots}
+    <circle cx="${X(minPt[0])}" cy="${Y(min)}" r="5" fill="#2b5fb4" stroke="var(--card)" stroke-width="2"/>
+  </svg>
+  <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--sub);margin-top:2px">
+    <span>${md(series[0][0])}</span><span style="color:#2b5fb4">- - 최저 ${won(min)}</span><span>${md(series[series.length - 1][0])}</span></div>
+  <div class="tip" id="tip"></div>`;
+}
+
+async function openSheet(id) {
+  const i = state.all.find((x) => x.id === id);
+  if (!i) return;
+  const sh = $("sheet");
+  sh.innerHTML = `<div class="grab"></div><div class="msg">가격 기록 불러오는 중…</div>`;
+  $("sheetBg").style.display = "block";
+  requestAnimationFrame(() => sh.classList.add("open"));
+  history.pushState({ sheet: 1 }, "");
+  const h = (await loadHist())[id];
+  const today = kstToday();
+  const pts = h && h.p && h.p.length ? h.p : [[i.firstSeen || today, i.price]];
+  const rate = i.orig > i.price ? Math.round((1 - i.price / i.orig) * 100) : 0;
+  const low = Math.min(...pts.map((p) => p[1])), high = Math.max(...pts.map((p) => p[1]));
+  sh.innerHTML = `<div class="grab"></div>
+    <div class="top"><img src="${esc(i.img)}" alt="" referrerpolicy="no-referrer">
+      <div><div class="brand">${esc(i.brand)} · ${esc(i.shop)}</div><h2>${esc(i.name)}</h2>
+      <div class="price">${rate ? `<span class="rate">${rate}%</span>` : ""}${won(i.price)}${rate ? `<del>${won(i.orig)}</del>` : ""}</div>
+      ${i.sizes && i.sizes.length ? `<div class="sizes">재고: ${esc(i.sizes.join(", "))}</div>` : ""}</div></div>
+    <div class="verdict">${verdict(i, pts, today)}</div>
+    <div class="stats"><div><small>기록 최저</small><strong>${won(low)}</strong></div>
+      <div><small>기록 최고</small><strong>${won(high)}</strong></div>
+      <div><small>정가</small><strong>${won(i.orig || i.price)}</strong></div></div>
+    <div class="chart" id="chart">${chartSvg(pts, today, sh.clientWidth - 44)}</div>
+    <div class="chart-note">${esc(md(pts[0][0]))}부터 기록 · 가격이 바뀐 날 ${pts.length - 1}번 · 그래프를 누르면 그날 가격</div>
+    <a class="go" href="${esc(i.url)}" target="_blank" rel="noopener" data-go="1">쇼핑몰에서 보기</a>`;
+  bindTip(pts, today);
+}
+
+function bindTip(pts, today) {
+  const box = $("chart"), svg = box.querySelector("svg"), tip = $("tip");
+  const x0 = dayMs(pts[0][0]), x1 = Math.max(dayMs(today), x0 + 864e5);
+  const show = (ev) => {
+    const r = svg.getBoundingClientRect();
+    const cx = Math.min(Math.max(ev.clientX - r.left, 0), r.width);
+    const at = x0 + (cx / r.width) * (x1 - x0);
+    let cur = pts[0];
+    for (const p of pts) if (dayMs(p[0]) <= at) cur = p;
+    const day = new Date(at).toISOString().slice(0, 10);
+    tip.textContent = `${md(day)} · ${won(cur[1])}`;
+    tip.style.left = Math.min(Math.max(cx, 55), r.width - 55) + "px";
+    tip.style.display = "block";
+  };
+  svg.addEventListener("pointermove", show);
+  svg.addEventListener("pointerdown", show);
+  svg.addEventListener("pointerleave", () => (tip.style.display = "none"));
+}
+
+function closeSheet(fromPop) {
+  if (!$("sheet").classList.contains("open")) return;
+  $("sheet").classList.remove("open");
+  $("sheetBg").style.display = "none";
+  if (!fromPop && history.state && history.state.sheet) history.back();
+}
+// 폰의 뒤로가기 버튼으로 창 닫기
+window.addEventListener("popstate", () => closeSheet(true));
+
 load(false);
 </script>
 </body>
