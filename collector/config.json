@@ -1,10 +1,42 @@
 {
   "size": {
-    "top": ["L", "100"],
-    "bottom": ["33", "34"]
+    "top": [
+      "L",
+      "100"
+    ],
+    "bottom": [
+      "33",
+      "34"
+    ]
   },
   "kolon_brands": [],
   "kolon_brand_categories": {
     "포터리": "133020000175"
+  },
+  "office": {
+    "brands": [
+      "UNIQLO",
+      "포터리",
+      "브렌우드",
+      "시리즈",
+      "커스텀멜로우",
+      "캠브리지 멤버스",
+      "헨리코튼",
+      "드롤드무슈",
+      "이로 맨",
+      "세인트제임스",
+      "메종키츠네",
+      "할리오브스코틀랜드",
+      "사쥬드크레",
+      "다니엘레 피에졸리",
+      "울앤코",
+      "브라운야드",
+      "아프레쎄",
+      "단톤",
+      "시오타",
+      "살바토레 산토로"
+    ],
+    "exclude": "graphic|그래픽|logo|로고|print|프린트|hood|후드|후디|jogger|조거|cargo|카고|track|트랙|jersey|저지|져지|sweat|스웨트|스웻|맨투맨|shorts|short pants|half pants|쇼츠|반바지|숏팬츠|하프팬츠|tie-?dye|camo|카모|golf|골프|trek|트레킹|등산|anorak|아노락|windbreaker|윈드브레이커|바람막이|sleeveless|슬리브리스|나시|\\bUT\\b|UT\\(|kaws|disney|디즈니|pokemon|포켓몬|character|캐릭터|engineered garments|collab|콜라보|easy ?pants|이지 ?팬츠|lounge|라운지|pajama|파자마|fleece|후리스|boa|보아|denim|데님|jean|진\\b|청바지|parachute|파라슈트|wide ?cargo|vintage wash|distressed|데미지|damage|crop|크롭",
+    "tee_ok": "mock ?neck|모크넥|turtle ?neck|터틀넥|high ?neck|하이넥|polo|폴로|knit|니트|헨리넥|henley|waffle|와플|supima|수피마|crew ?neck tee|크루넥 ?티"
   }
 }

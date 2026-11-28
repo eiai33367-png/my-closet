@@ -15,6 +15,8 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--bg); color: var(--ink);
     font-family: -apple-system, "Pretendard", "Noto Sans KR", Roboto, sans-serif; }
+  header { padding-top: max(10px, env(safe-area-inset-top)) !important; }
+  main { padding-bottom: max(10px, env(safe-area-inset-bottom)) !important; }
   header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 12px 6px; border-bottom: 1px solid var(--line); }
   .row { display: flex; gap: 8px; align-items: center; }
   h1 { font-size: 17px; margin: 0; flex: 1; letter-spacing: -0.3px; }
@@ -28,6 +30,8 @@
     padding: 6px 11px; font-size: 13px; white-space: nowrap; }
   .chip.on { background: var(--accent); color: var(--bg); border-color: var(--accent); }
   .chip small { opacity: .6; margin-left: 3px; }
+  .chip.office { border-color: #2f6f4f; color: #2f6f4f; font-weight: 600; }
+  .chip.office.on { background: #2f6f4f; color: #fff; border-color: #2f6f4f; }
   main { padding: 10px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .card { background: var(--card); border-radius: 12px; overflow: hidden; text-decoration: none; color: inherit; display: block; position: relative; }
@@ -77,8 +81,9 @@
 </main>
 <script>
 // 빌드할 때 GitHub 저장소 주소로 바뀐다. (앱 없이 웹으로 열면 같은 폴더의 data/items.json)
-const BUILD_URL = "__DATA_URL__";
-const DATA_URL = BUILD_URL.includes("://") ? BUILD_URL : "/data/items.json";
+// PC에서 미리보기할 때는 같은 폴더의 data/items.json, 앱에서는 GitHub 의 최신 목록
+const LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+const DATA_URL = LOCAL ? "/data/items.json" : "https://raw.githubusercontent.com/eiai33367-png/my-closet/main/data/items.json";
 const PAGE = 40;
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -86,6 +91,7 @@ const state = {
   cat: localStorage.cat || "전체", shop: localStorage.shop || "전체",
   q: "", sort: localStorage.sort || "new",
   favs: new Set(JSON.parse(localStorage.favs || "[]")),
+  office: localStorage.office !== "0",
   today: "",
 };
 const CAT_ORDER = ["전체", "NEW", "♥", "아우터", "니트", "셔츠", "티셔츠", "팬츠", "기타", "할인"];
@@ -122,33 +128,40 @@ async function load(force) {
   apply();
 }
 
+// 출근룩 켜면 30대 회사원 스타일(수집기가 office 로 표시한 것)만
+function base() {
+  return state.office ? state.all.filter((i) => i.office !== false) : state.all;
+}
+
 function counts(key) {
   const c = {};
-  for (const i of state.all) c[i[key]] = (c[i[key]] || 0) + 1;
+  for (const i of base()) c[i[key]] = (c[i[key]] || 0) + 1;
   return c;
 }
 
 function renderChips() {
+  const b = base();
   const cc = counts("cat");
-  cc["전체"] = state.all.length;
-  cc["NEW"] = state.all.filter((i) => i.firstSeen === state.today).length;
-  cc["♥"] = state.all.filter((i) => state.favs.has(i.id)).length;
-  cc["할인"] = state.all.filter((i) => i.orig > i.price || i.priceDrop).length;
-  $("cats").innerHTML = CAT_ORDER.filter((c) => cc[c] || c === "전체" || c === "♥")
+  cc["전체"] = b.length;
+  cc["NEW"] = b.filter((i) => i.firstSeen === state.today).length;
+  cc["♥"] = b.filter((i) => state.favs.has(i.id)).length;
+  cc["할인"] = b.filter((i) => i.orig > i.price || i.priceDrop).length;
+  const officeChip = `<button class="chip office ${state.office ? "on" : ""}" data-office="1">👔 출근룩<small>${state.office ? "ON" : "OFF"}</small></button>`;
+  $("cats").innerHTML = officeChip + CAT_ORDER.filter((c) => cc[c] || c === "전체" || c === "♥")
     .map((c) => `<button class="chip ${state.cat === c ? "on" : ""}" data-cat="${c}">${c === "♥" ? "♥ 찜" : c}<small>${cc[c] || 0}</small></button>`).join("");
 
   const brands = counts("brand");
   const shops = counts("shop");
   const keys = ["전체", ...Object.keys(shops), ...Object.entries(brands).sort((a, b) => b[1] - a[1]).map(([k]) => k).filter((k) => !shops[k])];
   $("shops").innerHTML = keys.map((k) => {
-    const n = k === "전체" ? state.all.length : (shops[k] || brands[k]);
+    const n = k === "전체" ? b.length : (shops[k] || brands[k]);
     return `<button class="chip ${state.shop === k ? "on" : ""}" data-shop="${k}">${k}<small>${n}</small></button>`;
   }).join("");
 }
 
 function apply() {
   const q = state.q.trim().toLowerCase();
-  let v = state.all.filter((i) => {
+  let v = base().filter((i) => {
     if (state.cat === "NEW" && i.firstSeen !== state.today) return false;
     if (state.cat === "♥" && !state.favs.has(i.id)) return false;
     if (state.cat === "할인" && !(i.orig > i.price || i.priceDrop)) return false;
@@ -212,6 +225,12 @@ document.addEventListener("click", (e) => {
     f.textContent = state.favs.has(id) ? "♥" : "♡";
     renderChips();
     return;
+  }
+  if (e.target.closest("[data-office]")) {
+    state.office = !state.office;
+    localStorage.office = state.office ? "1" : "0";
+    if (state.shop !== "전체" && !base().some((i) => i.shop === state.shop || i.brand === state.shop)) state.shop = localStorage.shop = "전체";
+    renderChips(); apply(); return;
   }
   const c = e.target.closest("[data-cat]");
   if (c) { state.cat = localStorage.cat = c.dataset.cat; renderChips(); apply(); return; }

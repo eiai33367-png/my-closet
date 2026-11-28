@@ -3,7 +3,8 @@ name: APK 빌드
 on:
   push:
     branches: [main]
-    paths: ["app/**", ".github/workflows/build-apk.yml"]
+    # 화면(index.html)은 앱이 GitHub 에서 바로 받아오므로, 그것만 바뀌면 다시 빌드하지 않는다.
+    paths: ["app/**", "!app/app/src/main/assets/**", ".github/workflows/build-apk.yml"]
   workflow_dispatch:
 
 permissions:
@@ -21,11 +22,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
-      - name: 데이터 주소 넣기
-        run: |
-          URL="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/data/items.json"
-          sed -i "s|__DATA_URL__|${URL}|" app/app/src/main/assets/index.html
-          grep -n "BUILD_URL =" app/app/src/main/assets/index.html
       - name: 빌드
         run: gradle -p app assembleRelease --no-daemon
       - name: 이름 정리

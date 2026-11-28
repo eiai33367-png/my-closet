@@ -42,7 +42,7 @@ def http_json(url, data=None, headers=None, retries=3):
 CATS = [
     ("팬츠", r"pants|trouser|jeans|slacks|chino|jogger|shorts|팬츠|바지|청바지|슬랙스|치노|조거|쇼츠|트라우저"),
     ("아우터", r"jacket|coat|parka|blouson|bomber|down (?:jacket|parka|vest|coat)|padding|puffer|vest|gilet|trucker|windbreaker|anorak|zip[- ]?up|track top|자켓|재킷|코트|파카|점퍼|블루종|패딩|덕다운|구스다운|베스트|조끼|아우터|블레이저|blazer|바람막이|윈드브레이커|아노락|집업"),
-    ("니트", r"knit|cardigan|sweater|pullover|slipover|니트|가디건|카디건|스웨터|슬립오버"),
+    ("니트", r"knit|cardigan|sweater|pullover|slipover|니트|가디건|카디건|스웨터|슬립오버|풀오버"),
     ("셔츠", r"shirt|셔츠|폴로|polo"),
     ("티셔츠", r"tee|hoodie|hoody|sweat|crewneck|long sleeve|thermal|jersey|맨투맨|후드|티셔츠|스웨트|긴팔|반팔|롱슬리브|후리스|fleece|저지|져지"),
     ("팬츠", r"denim|cargo|데님|카고"),
@@ -263,6 +263,28 @@ def kolon_list(cat_id, hdr):
         time.sleep(0.5)
 
 
+# ---------------------------------------------------------------- 출근룩 판정
+
+OFFICE = CONFIG.get("office", {})
+OFFICE_BRANDS = {b.lower() for b in OFFICE.get("brands", [])}
+OFFICE_EXCLUDE = re.compile(OFFICE.get("exclude", r"$^"), re.I)
+OFFICE_TEE_OK = re.compile(OFFICE.get("tee_ok", r"$^"), re.I)
+
+
+def is_office(it):
+    """30대 회사원 출근룩에 맞는지. 기준은 config.json 의 office 항목."""
+    if it["brand"].lower() not in OFFICE_BRANDS:
+        return False
+    name = it["name"]
+    if OFFICE_EXCLUDE.search(name):
+        return False
+    if it["cat"] == "기타":
+        return False
+    if it["cat"] == "티셔츠" and not OFFICE_TEE_OK.search(name):
+        return False
+    return True
+
+
 # ---------------------------------------------------------------- main
 
 SOURCES = {"uniqlo": collect_uniqlo, "kolon": collect_kolon}
@@ -298,6 +320,7 @@ def main():
         it["firstSeen"] = old["firstSeen"] if old and old.get("firstSeen") else today
         if old and old.get("price") and it["price"] and it["price"] < old["price"]:
             it["priceDrop"] = old["price"]
+        it["office"] = is_office(it)
 
     items.sort(key=lambda i: (i["firstSeen"], i["id"]), reverse=True)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
